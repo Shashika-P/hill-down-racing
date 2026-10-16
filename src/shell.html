@@ -1,0 +1,1015 @@
+<title>Hill Down Racing</title>
+<meta name="theme-color" content="#0C1114">
+<!-- Fonts are inlined at build time (tools/build.mjs fills the marker below from
+     @fontsource, latin subset, base64 woff2). They used to load from Google's
+     CDN: a network request on every launch that sent the player's IP to a
+     third party, contradicted "zero network requests", and reflowed the menus
+     when it arrived late or never (offline). Now the type is there on frame
+     one, offline, and there is nothing to disclose. -->
+<style id="fonts">__FONTS__</style>
+
+<style>
+:root {
+  --ink:    #F2F6F4;
+  --ink-2:  rgba(242,246,244,.72);
+  --ink-3:  rgba(242,246,244,.44);
+  --panel:  rgba(10,16,14,.36);
+  --panel-2:rgba(10,16,14,.72);
+  --stroke: rgba(242,246,244,.16);
+  --teal:   #2FD3E2;
+  --gold:   #F5C445;
+  --amber:  #F0A83C;
+  --alarm:  #FF5A3C;
+  --f:      "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --m:      "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --sh:     0 2px 12px rgba(0,0,0,.55), 0 0 1px rgba(0,0,0,.9);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: #0C1114; color: var(--ink);
+  font-family: var(--f); overflow: hidden; height: 100dvh;
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+#gl { display: block; width: 100vw; height: 100dvh; touch-action: none; }
+#nogl { display: none; position: fixed; inset: 0; align-items: center; justify-content: center;
+  background: #0C1114; padding: 2rem; text-align: center; line-height: 1.5; }
+.hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+
+.glass { background: var(--panel); border: 1px solid var(--stroke); border-radius: 9px;
+  backdrop-filter: blur(9px) saturate(1.1); -webkit-backdrop-filter: blur(9px) saturate(1.1); }
+
+/* ---- momentum ---- */
+#momWrap { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%;
+  transform: translateX(-50%); display: flex; flex-direction: column; align-items: center;
+  gap: 6px; width: min(280px, 58vw); padding: 8px 14px 10px; }
+#momRow { display: flex; align-items: baseline; gap: 8px; }
+#mom { font-size: clamp(2rem, 7.4vw, 3rem); font-weight: 900; letter-spacing: -.05em;
+  line-height: .88; font-variant-numeric: tabular-nums; text-shadow: var(--sh); }
+#momRow span { font-size: .54rem; font-weight: 800; letter-spacing: .2em; color: var(--ink-3); }
+#barTrack { position: relative; width: 100%; height: 6px; background: rgba(242,246,244,.14);
+  border-radius: 4px; overflow: hidden; }
+#bar { position: absolute; inset: 0; background: var(--teal); transform-origin: left center;
+  transform: scaleX(.5); border-radius: 4px; transition: background .2s; }
+#barGlow { position: absolute; inset: -6px; border-radius: 10px; opacity: .32; pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(47,211,226,.55), transparent 72%); transition: opacity .2s; }
+
+/* ---- condition ----
+   Directly under the momentum bar, because the two together are the whole
+   game: how fast you are going, and how much car you have left to go on
+   spending. It sits quiet at full and gets progressively louder. */
+#condRow { display: flex; align-items: center; gap: 7px; width: 100%; margin-top: 1px; }
+#condLbl { font-size: .44rem; font-weight: 800; letter-spacing: .17em; color: var(--ink-3);
+  white-space: nowrap; }
+#condTrack { position: relative; flex: 1; height: 4px; border-radius: 3px;
+  background: rgba(242,246,244,.14); overflow: hidden; }
+#condBar { position: absolute; inset: 0; border-radius: 3px; background: #4BE08A;
+  transform-origin: left center; transform: scaleX(1);
+  transition: background .25s, box-shadow .25s; }
+#condPct { font-family: var(--m); font-size: .54rem; color: var(--ink-2);
+  font-variant-numeric: tabular-nums; min-width: 3.1em; text-align: right; }
+#momWrap.hurt #condBar { background: var(--amber); box-shadow: 0 0 9px rgba(240,168,60,.6); }
+#momWrap.crit #condBar { background: var(--alarm); box-shadow: 0 0 12px rgba(255,90,60,.75);
+  animation: condPulse .62s ease-in-out infinite; }
+#momWrap.crit #condPct, #momWrap.crit #condLbl { color: var(--alarm); }
+@keyframes condPulse { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
+
+/* the whole screen takes a hit when the car does */
+#dmgFlash { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 0 130px rgba(255,90,60,.85); }
+
+/* ---- corners ---- */
+.corner { position: absolute; display: flex; flex-direction: column; gap: 2px;
+  font-family: var(--m); font-size: .72rem; color: var(--ink-2);
+  font-variant-numeric: tabular-nums; padding: 7px 10px; text-shadow: var(--sh); }
+#tl { top: max(10px, env(safe-area-inset-top)); left: 10px; }
+#tr { top: max(10px, env(safe-area-inset-top)); right: 10px; align-items: flex-end; }
+.corner b { font-family: var(--f); font-size: .55rem; font-weight: 800;
+  letter-spacing: .16em; color: var(--ink-3); }
+#modeLbl { font-family: var(--f); font-weight: 900; font-size: .95rem; letter-spacing: .07em; color: var(--ink); }
+#ghost { color: var(--ink-3); font-size: .62rem; transition: opacity .3s; }
+#coinRow { display: flex; align-items: center; gap: 5px; color: var(--gold); }
+#coinRow i { width: 10px; height: 10px; border-radius: 50%; display: inline-block;
+  background: radial-gradient(circle at 35% 30%, #FFE9A8, var(--gold) 65%, #B98A16);
+  box-shadow: 0 0 7px rgba(245,196,69,.7); }
+
+/* ---- score ---- */
+#scoreWrap { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 76px); left: 10px;
+  display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; }
+#score { font-size: clamp(1.05rem, 4.2vw, 1.4rem); font-weight: 900; letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums; text-shadow: var(--sh); }
+#lvl { font-family: var(--m); font-size: .58rem; color: var(--gold); letter-spacing: .04em; }
+/* The live score RATE. Score is now earned per metre at a rate set by
+   momentum, so this number is the thing a good driver is actually playing
+   with — and it has to be on screen or the whole economy is invisible. */
+#rate { font-family: var(--m); font-size: .58rem; letter-spacing: .04em;
+  color: var(--teal); font-variant-numeric: tabular-nums; }
+#rate.hot { color: var(--gold); }
+#rate b { font-weight: 700; }
+#rate i { font-style: normal; color: var(--ink-3); }
+/* Faults: the second axis. Deliberately quiet — it is a quality metric, not
+   a scoreboard, and a big red number would read as a punishment. */
+#faults { font-family: var(--m); font-size: .55rem; letter-spacing: .04em;
+  color: var(--ink-3); font-variant-numeric: tabular-nums; }
+#faults.dirty { color: var(--warn); }
+
+/* ---- missions ---- */
+#missionsWrap { position: absolute; left: 10px; bottom: max(10px, env(safe-area-inset-bottom));
+  width: min(230px, 52vw); padding: 8px 10px 9px; display: flex; flex-direction: column; gap: 5px; }
+#missionsWrap > .hd { font-size: .52rem; font-weight: 800; letter-spacing: .2em; color: var(--ink-3); }
+.mrow { display: grid; grid-template-columns: 1fr auto; gap: 1px 6px; align-items: baseline; }
+.mtxt { font-size: .6rem; font-weight: 600; color: var(--ink-2); line-height: 1.25; }
+.mnum { font-family: var(--m); font-size: .55rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.mbar { grid-column: 1 / -1; height: 2px; background: rgba(242,246,244,.14); border-radius: 2px;
+  overflow: hidden; margin-top: 2px; }
+.mbar u { display: block; height: 100%; background: var(--teal); }
+.mrow.done .mtxt { color: var(--gold); text-decoration: line-through; opacity: .75; }
+.mrow.done .mbar u { background: var(--gold); }
+
+/* ---- pops / banner / tutorial ---- */
+/* Pops sit ABOVE the road's vanishing point and to the right of centre, not
+   over it. In portrait the readable column is about 15 degrees wide, and the
+   measured harm from amplified feedback is occlusion breaking the link
+   between what you did and what happened — so the one place feedback must
+   never appear is the next second and a half of road. */
+#pops { position: absolute; top: 30%; right: 12px;
+  width: 46vw; display: flex; flex-direction: column; align-items: flex-end;
+  gap: 1px; text-align: right; pointer-events: none; }
+.pop { font-size: .76rem; font-weight: 800; letter-spacing: .06em; color: var(--teal);
+  text-shadow: var(--sh); white-space: nowrap; }
+.pop.neg { color: var(--alarm); }
+.pop.gold { color: var(--gold); font-size: .9rem; }
+.pop.dmg { color: var(--alarm); font-weight: 900; }
+.pop.fix { color: #4BE08A; font-weight: 900; }
+
+.banner { position: absolute; top: 36%; left: 50%; transform: translate(-50%,-50%) scale(.82);
+  font-size: clamp(1.4rem, 6vw, 2.4rem); font-weight: 900; letter-spacing: -.03em;
+  opacity: 0; transition: opacity .16s ease, transform .22s cubic-bezier(.2,1.4,.4,1);
+  text-shadow: 0 3px 20px rgba(0,0,0,.7); white-space: nowrap; }
+.banner.show { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+.banner.good { color: var(--gold); } .banner.bad { color: var(--alarm); }
+
+/* raised clear of the gear bar, which now owns the bottom-left corner
+   permanently — a transient hint must never sit on top of a live button */
+#tut { position: absolute; left: 50%; bottom: 31%; transform: translateX(-50%) translateY(8px);
+  opacity: 0; transition: opacity .25s, transform .25s; padding: 9px 16px; max-width: 90vw; }
+#tut.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+#tutText { font-size: .68rem; font-weight: 800; letter-spacing: .1em; color: var(--ink);
+  text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+
+/* ---- verb strip: one verb for the nearest hazard, icon + one word ---- */
+/* clear of the top HUD panel at every height: 24% of a 300 px frame landed on the
+   momentum bar. Below the panel, above the 36% banner on a phone. */
+#verbStrip { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 92px); left: 50%; transform: translate(-50%, -6px);
+  display: flex; align-items: center; gap: 8px; padding: 7px 14px 7px 10px; border-radius: 999px;
+  background: var(--panel-2); border: 1.5px solid var(--stroke); pointer-events: none;
+  opacity: 0; transition: opacity .16s, transform .16s; }
+#verbStrip.show { opacity: 1; transform: translate(-50%, 0); }
+#verbStrip.lethal { color: var(--amber); border-color: var(--amber); }
+#verbStrip.help { color: var(--teal); border-color: var(--teal); }
+#verbIcon { width: 22px; height: 22px; flex: none; }
+#verbWord { font-size: .9rem; font-weight: 900; letter-spacing: .12em; color: var(--ink); }
+body.flying #verbStrip, body.atTitle #verbStrip { display: none !important; }
+
+/* ---- combo ---- */
+#combo { position: absolute; right: 12px; top: 50%; transform: translateY(-50%) scale(.9);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+  opacity: 0; transition: opacity .16s, transform .18s cubic-bezier(.2,1.4,.4,1); padding: 8px 11px; }
+#combo.show { opacity: 1; transform: translateY(-50%) scale(1); }
+#comboN { font-size: clamp(1.4rem, 5.2vw, 2rem); font-weight: 900; letter-spacing: -.05em;
+  color: var(--gold); text-shadow: var(--sh); font-variant-numeric: tabular-nums; }
+#comboLbl { font-size: .5rem; font-weight: 800; letter-spacing: .2em; color: var(--ink-3); }
+/* What the chain is WORTH, and therefore what a crash costs. A multiplier
+   with no visible consequence is decoration; this is the number that makes
+   the last hundred metres before a Gate a decision. */
+#comboWorth { font-family: var(--m); font-size: .72rem; font-weight: 700;
+  color: var(--teal); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+#comboTrack { width: 66px; height: 3px; background: rgba(242,246,244,.16); border-radius: 2px; overflow: hidden; }
+#comboBar { width: 100%; height: 100%; background: var(--gold); transform-origin: left center;
+  transition: background .2s; }
+/* about to fade: the only urgency cue, and it is on the thing at risk */
+#combo.fading #comboBar { background: var(--alarm); }
+#combo.fading #comboWorth { color: var(--alarm); }
+
+/* ---- gate card ---- */
+#card { position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 7px; opacity: 0;
+  transition: opacity .16s ease; text-align: center; }
+#card.show { opacity: 1; }
+#card::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+  height: 198px; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  background: linear-gradient(180deg, rgba(8,13,12,0), rgba(8,13,12,.62) 18%, rgba(8,13,12,.62) 82%, rgba(8,13,12,0));
+  border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
+#card > * { position: relative; text-shadow: var(--sh); }
+#cardM { font-size: clamp(2.8rem, 11.5vw, 4.7rem); font-weight: 900; letter-spacing: -.055em;
+  line-height: .86; font-variant-numeric: tabular-nums; }
+#cardMLbl { font-size: .54rem; font-weight: 800; letter-spacing: .24em; color: var(--ink-3); }
+#cardName { font-size: clamp(1rem, 4.2vw, 1.45rem); font-weight: 900; letter-spacing: .18em; }
+#cardSub { font-family: var(--m); font-size: .76rem; color: var(--ink-2); }
+#cardExtra { font-size: .58rem; font-weight: 800; letter-spacing: .18em; color: var(--teal); margin-top: 3px; }
+#card.d #cardName { color: var(--teal); } #card.d::before { border-color: var(--teal); }
+#card.c #cardName { color: var(--amber); } #card.c::before { border-color: var(--amber); }
+
+/* ---- screen fx ---- */
+#redline { position: absolute; inset: 0; opacity: 0; transition: opacity .14s;
+  box-shadow: inset 0 0 140px 30px rgba(255,90,60,.34); }
+#chase { position: absolute; inset: 0; opacity: 0; transition: opacity .2s;
+  box-shadow: inset 0 -100px 130px -40px rgba(60,34,20,.9); }
+#chase::after { content: "BOULDER BEHIND YOU"; position: absolute; bottom: 21%; left: 50%;
+  transform: translateX(-50%); font-size: .62rem; font-weight: 900; letter-spacing: .22em;
+  color: #FFD9B0; text-shadow: 0 2px 12px rgba(0,0,0,.8); }
+#speedlines { position: absolute; inset: 0; opacity: 0; transition: opacity .2s;
+  background: radial-gradient(ellipse 58% 48% at 50% 50%, rgba(255,255,255,0) 58%, rgba(255,255,255,.20) 100%),
+    radial-gradient(ellipse 80% 66% at 50% 50%, rgba(0,0,0,0) 60%, rgba(0,0,0,.30) 100%); }
+
+/* ---- bottom ---- */
+#bottom { position: absolute; left: 0; right: 0; bottom: max(10px, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#hint { font-size: .55rem; font-weight: 800; letter-spacing: .18em; color: var(--ink-3); text-shadow: var(--sh); }
+#pedals { display: flex; gap: 10px; opacity: 0; transition: opacity .2s; }
+.pedal { width: 92px; padding: 9px 0; text-align: center; font-size: .6rem;
+  font-weight: 900; letter-spacing: .14em; color: var(--ink-2); }
+
+/* ---- buttons ---- */
+.btn { font-family: var(--f); font-size: .64rem; font-weight: 800; letter-spacing: .1em;
+  padding: 7px 12px; cursor: pointer; border: 1px solid var(--stroke);
+  background: rgba(242,246,244,.08); color: var(--ink-2); border-radius: 6px; }
+.btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.btn.primary { background: var(--gold); color: #17130A; border-color: var(--gold); }
+.btn.big { font-size: .8rem; padding: 11px 22px; }
+#rightCtl { position: absolute; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 5px; pointer-events: auto; }
+
+/* ---- overlays ---- */
+.overlay { position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; opacity: 0; pointer-events: none;
+  transition: opacity .28s ease; padding: 1.4rem; text-align: center;
+  background: radial-gradient(ellipse at center, rgba(8,13,12,.74), rgba(8,13,12,.94));
+  backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); }
+.overlay.show { opacity: 1; pointer-events: auto; }
+.otitle { font-size: clamp(1.1rem, 4.6vw, 1.6rem); font-weight: 900; letter-spacing: .16em; }
+.orow { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+/* ---- death ---- */
+#deadReason { font-size: clamp(1.05rem, 4.4vw, 1.5rem); font-weight: 900; letter-spacing: .04em;
+  color: var(--alarm); text-shadow: 0 2px 18px rgba(255,90,60,.35); }
+#deadScore { font-size: clamp(2.6rem, 12vw, 4.2rem); font-weight: 900; letter-spacing: -.05em;
+  line-height: .9; font-variant-numeric: tabular-nums; }
+#deadScoreLbl { font-size: .52rem; font-weight: 800; letter-spacing: .26em; color: var(--ink-3); }
+.deadBest { font-size: .62rem; font-weight: 900; letter-spacing: .22em; color: var(--ink-3); }
+.deadBest.new { color: var(--gold); font-size: .92rem; text-shadow: 0 0 18px rgba(245,196,69,.5); }
+#deadStats { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: center;
+  font-family: var(--m); font-size: .74rem; color: var(--ink-3); }
+#deadStats b { font-family: var(--f); font-weight: 900; color: var(--ink); font-size: .95rem; }
+#deadStats .good b { color: #4BE08A; } #deadStats .bad b { color: var(--alarm); }
+#deadNext { font-size: .66rem; font-weight: 700; color: var(--teal); max-width: 30ch; line-height: 1.35; }
+#reviveBtn .free { color: #17130A; font-weight: 900; }
+#reviveBtn .cost { color: rgba(23,19,10,.7); font-weight: 700; }
+#deadGo { font-size: .56rem; font-weight: 800; letter-spacing: .2em; color: var(--ink-3); }
+
+/* ---- flight ----
+   Altitude on the right where the thumb is, the clock across the top, rings
+   underneath. Everything else in the HUD steps back: in the air there is no
+   momentum decision, no condition decision and no lane — there is one axis,
+   and the HUD should say so. */
+#flyWrap { position: absolute; inset: 0; display: none; pointer-events: none; }
+#flyWrap.show { display: block; }
+body.flying #missionsWrap, body.flying #gearBar, body.flying #boostWrap,
+body.flying #condRow, body.flying #rampRow { opacity: .18; transition: opacity .3s; }
+#flyAlt { position: absolute; right: 14px; top: 22%; height: 46%; width: 8px;
+  border-radius: 5px; background: rgba(242,246,244,.14); overflow: visible; }
+#flyAltBar { position: absolute; left: 0; right: 0; bottom: 0; height: 40%;
+  border-radius: 5px; background: linear-gradient(180deg, var(--teal), #1A8C98); }
+#flyAltLbl { position: absolute; right: 12px; bottom: -2px; font-size: .44rem;
+  font-weight: 800; letter-spacing: .2em; color: var(--ink-3); }
+/* below the momentum panel, not on top of it */
+#flyTime { position: absolute; left: 50%; transform: translateX(-50%);
+  top: calc(max(10px, env(safe-area-inset-top)) + 96px);
+  width: min(240px, 58vw); height: 5px; border-radius: 4px;
+  background: rgba(242,246,244,.16); overflow: hidden; }
+#flyTimeBar { position: absolute; inset: 0; border-radius: 4px; background: var(--teal);
+  transform-origin: left center; transform: scaleX(1); }
+#flyRings { position: absolute; left: 50%; transform: translateX(-50%);
+  top: calc(max(10px, env(safe-area-inset-top)) + 106px);
+  font-family: var(--m); font-size: .7rem; font-weight: 600; color: var(--gold);
+  text-shadow: var(--sh); letter-spacing: .06em; }
+body.flying #momWrap { opacity: .3; transition: opacity .3s; }
+/* ground instructions during a flight are worse than no instructions */
+body.flying #tut, body.flying #hint { display: none !important; }
+#flyHint { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%);
+  font-size: .58rem; font-weight: 800; letter-spacing: .12em; color: var(--ink-2);
+  padding: 8px 15px; border-radius: 10px; white-space: nowrap;
+  background: rgba(6,10,9,.6); border: 1px solid var(--stroke);
+  opacity: 0; transition: opacity .3s; }
+#flyHint.show { opacity: 1; }
+
+/* ---- gear bar ----
+   Bottom-left, above the missions panel, thumb-reachable without covering the
+   road. Each item shows what it does and how many are left; an item at zero
+   stays visible but greys out, because a slot that vanishes is a slot the
+   player forgets they own. */
+#gearBar { position: absolute; left: 10px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 96px);
+  display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+.gitem { display: flex; align-items: center; gap: 7px; padding: 7px 11px 7px 9px;
+  border-radius: 10px; cursor: pointer; min-width: 96px;
+  border: 1px solid var(--stroke); background: rgba(10,16,14,.5);
+  backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
+  transition: transform .09s, border-color .15s, opacity .2s; }
+.gitem:active { transform: scale(.93); }
+.gitem.empty { opacity: .38; }
+.gitem.hot { border-color: rgba(242,160,53,.7); box-shadow: 0 0 14px rgba(242,160,53,.28); }
+.gitem .gi { font-size: 1rem; line-height: 1; color: var(--teal); }
+.gitem.empty .gi { color: var(--ink-3); }
+.gitem .gn { font-size: .5rem; font-weight: 800; letter-spacing: .14em; color: var(--ink-3); flex: 1; }
+.gitem .gc { font-family: var(--m); font-size: .74rem; font-weight: 600; color: var(--ink);
+  font-variant-numeric: tabular-nums; }
+.gitem.empty .gc { color: var(--ink-3); }
+#gearBar .hint2 { font-family: var(--m); font-size: .46rem; color: var(--ink-3);
+  padding-left: 3px; letter-spacing: .02em; }
+
+/* ---- shop ---- */
+#shopTabs { display: flex; gap: 5px; width: min(380px, 93vw); }
+#shopTabs button { flex: 1; font-family: var(--f); font-size: .56rem; font-weight: 800;
+  letter-spacing: .14em; padding: 8px 4px; cursor: pointer; border-radius: 7px;
+  border: 1px solid var(--stroke); background: rgba(242,246,244,.06); color: var(--ink-3); }
+#shopTabs button.on { background: var(--ink); color: #0C1114; border-color: var(--ink); }
+#dealRow { width: min(380px, 93vw); padding: 8px 11px; border-radius: 9px; text-align: left;
+  border: 1px solid rgba(245,196,69,.42); background: rgba(245,196,69,.09);
+  font-size: .6rem; color: var(--ink-2); line-height: 1.4; }
+#dealRow b { color: var(--gold); font-weight: 900; letter-spacing: .1em; }
+.ucard { text-align: left; padding: 9px 12px; border-radius: 8px;
+  border: 1px solid var(--stroke); background: rgba(242,246,244,.05); }
+.ucard .utop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ucard .utop b { font-size: .74rem; font-weight: 900; letter-spacing: .12em; }
+.upips { display: flex; gap: 3px; margin: 6px 0 5px; }
+.upips i { flex: 1; height: 4px; border-radius: 2px; background: rgba(242,246,244,.14); }
+.upips i.on { background: var(--teal); }
+.ucard .ublurb { font-size: .58rem; color: var(--ink-3); line-height: 1.35; }
+.ubuy { margin-top: 7px; }
+.ubuy.max { opacity: .55; }
+.deal { color: var(--gold); }
+.was { text-decoration: line-through; opacity: .5; margin-right: 5px; }
+
+/* ---- rest stop ---- */
+/* ---- inside the store ----
+   The goods are objects in the room and the labels are projected onto them, so
+   the overlay's job shrinks to a header, a way out, and getting out of the
+   way. On a narrow phone the projected tags would overlap each other, so the
+   list stays as a fallback there — same buttons, same prices, stacked. */
+#shelf { position: absolute; inset: 0; pointer-events: none; }
+.tag3 { position: absolute; transform: translate(-50%, -100%); width: 156px;
+  pointer-events: auto; cursor: pointer; text-align: left;
+  display: flex; flex-direction: column; gap: 1px;
+  padding: 6px 9px; border-radius: 8px; font-family: var(--f); max-width: none;
+  border: 1px solid rgba(75,224,138,.42); background: rgba(6,12,11,.86);
+  backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
+  box-shadow: 0 6px 18px rgba(0,0,0,.5); transition: transform .1s, border-color .15s; }
+.tag3:active { transform: translate(-50%, -100%) scale(.95); }
+.tag3.broke { opacity: .45; border-color: var(--stroke); }
+.tag3 b { font-size: .53rem; font-weight: 900; letter-spacing: .09em; color: var(--ink); }
+.tag3 i { font-style: normal; font-size: .45rem; color: var(--ink-3); line-height: 1.22; }
+.tag3 u { text-decoration: none; font-family: var(--m); font-size: .58rem; color: var(--gold); }
+/* a little stalk from the tag down to the object it labels */
+.tag3::after { content: ''; position: absolute; left: 50%; top: 100%;
+  width: 1px; height: 14px; background: rgba(75,224,138,.55); }
+
+#restTop { position: absolute; left: 0; right: 0;
+  top: max(10px, env(safe-area-inset-top)); display: flex; flex-direction: column;
+  align-items: center; gap: 3px; text-align: center; padding: 10px 14px 16px;
+  background: linear-gradient(180deg, rgba(6,10,9,.9), rgba(6,10,9,0)); }
+#restTop .otitle { font-size: .82rem; letter-spacing: .2em; color: var(--gold); }
+
+/* The tags ARE the menu. Keeping a duplicate list underneath cost half the
+   screen — the half the shop was in — and asked the player to choose between
+   two versions of the same five buttons. */
+body.instore #restList { display: none; }
+body.instore #restSheet { background: linear-gradient(180deg, rgba(6,10,9,0), rgba(6,10,9,.8) 60%);
+  backdrop-filter: none; -webkit-backdrop-filter: none; border-top: none;
+  box-shadow: none; padding-top: 26px; }
+.tag3 i { display: block; }
+@media (min-width: 620px) { .tag3 { width: 210px; } }
+
+/* The short-viewport card: name and price on one line, no blurb. A landscape
+   phone has barely 300px of height, and five full cards need 280 of it. */
+#shelf.compact .tag3 { width: auto; max-width: 52vw; padding: 3px 8px;
+  flex-direction: row; align-items: baseline; justify-content: space-between;
+  gap: 10px; white-space: nowrap; border-radius: 6px; }
+#shelf.compact .tag3 i { display: none; }
+#shelf.compact .tag3 b { font-size: .5rem; }
+#shelf.compact .tag3 u { font-size: .5rem; }
+#shelf.compact .tag3::after { height: 7px; }
+
+/* A BOTTOM SHEET, not a full-screen menu.
+
+   A phone in portrait has about +/-14 degrees of horizontal view, so the car
+   and the forecourt can only share a frame if the frame is most of the
+   screen. A centred menu took the middle of it and left the scene nowhere to
+   be. The sheet takes the bottom, the cinematic keeps the top, and both get to
+   do their job. */
+#rest { justify-content: flex-end; padding: 0; gap: 0; background: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none; }
+body.instore #restFade { display: none; }
+#restSheet { width: 100%; padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  border-radius: 20px 20px 0 0; border-top: 1px solid rgba(75,224,138,.35);
+  background: linear-gradient(180deg, rgba(8,14,13,.86), rgba(6,10,9,.97));
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 -18px 44px rgba(0,0,0,.5); max-height: 74vh; overflow-y: auto; }
+#rest .otitle { font-size: 1rem; }
+/* a soft fade above the sheet so the scene does not end on a hard line */
+#restFade { position: absolute; left: 0; right: 0; bottom: 0; height: 100%;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 34%, rgba(6,10,9,.34) 62%,
+    rgba(6,10,9,.72) 82%); }
+#restCoinRow { font-family: var(--m); font-size: .72rem; color: var(--gold); }
+#restNeglect { font-size: .6rem; color: var(--ink-3); max-width: 34ch; line-height: 1.4; }
+#restNeglect.bad { color: var(--alarm); font-weight: 700; }
+#restList { display: flex; flex-direction: column; gap: 6px; width: min(380px, 93vw); }
+.rcard { display: flex; align-items: center; gap: 10px; text-align: left;
+  padding: 9px 12px; border-radius: 9px; cursor: pointer;
+  border: 1px solid var(--stroke); background: rgba(242,246,244,.05);
+  transition: border-color .15s, background .15s, transform .09s; }
+.rcard:active { transform: scale(.98); }
+.rcard.broke { opacity: .45; }
+.rcard .ri { font-size: 1.15rem; line-height: 1; }
+.rcard .rtx { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.rcard .rtx b { font-size: .68rem; font-weight: 900; letter-spacing: .1em; }
+.rcard .rtx i { font-style: normal; font-size: .56rem; color: var(--ink-3); line-height: 1.3; }
+.rcard .rc { font-family: var(--m); font-size: .66rem; color: var(--gold); white-space: nowrap; }
+#restNote { font-family: var(--m); font-size: .54rem; color: var(--ink-3); }
+#rest .rcard .rtx i { display: block; }
+
+/* The dodgy drink: a slow sway on the whole scene, and a green cast.
+
+   No inverted controls, and no steering degradation — those sever the
+   continuous mapping between input and outcome, which is the exact opposite
+   of the legibility a physics game's mastery depends on. They convert skill
+   into noise rather than into difficulty.
+
+   The sway is also full-screen distortion, which is the single highest
+   cybersickness trigger in the build, so it scales with the motion slider and
+   at 0% it does not run at all. --wob is set from that slider in JS. */
+body.wobbly #gl { animation: wob 3.4s ease-in-out infinite; }
+body.wobbly .hud { animation: wob 4.1s ease-in-out infinite; }
+body.wobbly { --wob: 1; }
+@media (prefers-reduced-motion: reduce) {
+  body.wobbly #gl, body.wobbly .hud { animation: none; }
+}
+@keyframes wob {
+  0%,100% { transform: translate(0,0) rotate(0deg); filter: none; }
+  25% { transform: translate(calc(-9px * var(--wob,1)), calc(3px * var(--wob,1)))
+        rotate(calc(-.5deg * var(--wob,1))); filter: hue-rotate(14deg) saturate(1.15); }
+  50% { transform: translate(calc(4px * var(--wob,1)), calc(-4px * var(--wob,1)))
+        rotate(calc(.4deg * var(--wob,1))); filter: hue-rotate(-8deg); }
+  75% { transform: translate(calc(7px * var(--wob,1)), calc(4px * var(--wob,1)))
+        rotate(calc(.6deg * var(--wob,1))); filter: hue-rotate(10deg) saturate(1.1); }
+}
+body.resting .hud > *:not(.overlay) { opacity: .2; transition: opacity .35s; }
+
+/* ---- garage ---- */
+#garageList, #mapList { display: flex; flex-direction: column; gap: 7px; width: min(380px, 93vw); }
+.gsec { font-size: .5rem; font-weight: 900; letter-spacing: .24em; color: var(--ink-3);
+  width: min(380px, 93vw); text-align: left; margin-top: 2px; }
+.mcard { text-align: left; padding: 8px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--stroke); background: rgba(242,246,244,.05); transition: border-color .15s, background .15s; }
+.mcard.active { border-color: var(--teal); background: rgba(47,211,226,.10); }
+.mcard .tag.on { color: var(--teal); }
+#garage { justify-content: flex-start; padding-top: 4vh; overflow-y: auto; gap: 9px; }
+.vcard { text-align: left; padding: 10px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--stroke); background: rgba(242,246,244,.05); transition: border-color .15s, background .15s; }
+.vcard.active { border-color: var(--gold); background: rgba(245,196,69,.10); }
+.vcard.locked { opacity: .74; }
+.vcard.shake { animation: sh .4s; }
+@keyframes sh { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-5px)} 75%{transform:translateX(5px)} }
+.vtop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.vtop b { font-size: .88rem; font-weight: 900; letter-spacing: .1em; }
+.tag { font-family: var(--m); font-size: .56rem; color: var(--ink-3); }
+.tag.on { color: var(--gold); font-weight: 600; }
+.tag.cost { color: var(--gold); }
+.tag.cost::after { content: " ◆"; }
+.vblurb { font-size: .62rem; color: var(--ink-2); margin-top: 3px; line-height: 1.35; }
+.vbars { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; align-items: center; margin-top: 7px; }
+.vbars span { font-size: .5rem; font-weight: 800; letter-spacing: .14em; color: var(--ink-3); }
+.vbars i { height: 3px; background: rgba(242,246,244,.14); border-radius: 2px; overflow: hidden; }
+.vbars u { display: block; height: 100%; background: var(--teal); }
+.vbars u.c { background: var(--amber); }
+.vbars u.t { background: #4BE08A; }
+#garageCoinRow { font-family: var(--m); font-size: .72rem; color: var(--gold); }
+
+/* ---- pause ---- */
+#skillRow { font-family: var(--m); font-size: .6rem; color: var(--ink-3); }
+#skillRow b { color: var(--teal); font-weight: 500; }
+#pauseStats { font-family: var(--m); font-size: .68rem; color: var(--ink-3); display: flex;
+  gap: 4px 16px; flex-wrap: wrap; justify-content: center; }
+#tuner { display: flex; flex-direction: column; gap: 5px; align-items: center; }
+#tuner .lbl { font-size: .5rem; font-weight: 800; letter-spacing: .18em; color: var(--ink-3); }
+#tuner .row { display: flex; gap: 4px; }
+#tuner button { font-family: var(--m); font-size: .66rem; padding: 5px 9px; cursor: pointer;
+  border: 1px solid var(--stroke); background: rgba(242,246,244,.07); color: var(--ink-2); border-radius: 5px; }
+#tuner button.on { background: var(--ink); color: #0C1114; border-color: var(--ink); font-weight: 600; }
+/* Developer controls (gate-length tuner, pace readout) are not for players.
+   Shown only with ?dev=1, which the native shell passes in debug builds. */
+#tuner, #skillRow { display: none; }
+body.dev #tuner { display: flex; }
+body.dev #skillRow { display: block; }
+
+/* ---- settings toggles: one component, used on the title and in pause ---- */
+.togs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.tog { font-family: var(--f); font-size: .55rem; font-weight: 800; letter-spacing: .16em;
+  padding: 6px 12px; cursor: pointer; border-radius: 999px; color: var(--ink-3);
+  border: 1px solid var(--stroke); background: rgba(242,246,244,.05);
+  transition: color .15s, border-color .15s, background .15s; }
+.tog::before { content: "○  "; font-weight: 400; }
+.tog.on { color: var(--ink); border-color: rgba(47,211,226,.55); background: rgba(47,211,226,.12); }
+.tog.on::before { content: "●  "; color: var(--teal); }
+.tog:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+
+/* the menu sits over live scenery, so the run HUD steps out of its way */
+body.attract .hud > *:not(.overlay) { opacity: 0 !important; pointer-events: none !important;
+  transition: opacity .3s ease; }
+
+/* ---- mode picker ---- */
+#modePick { display: flex; gap: 7px; width: min(360px, 90vw); }
+.mode { flex: 1; text-align: left; padding: 10px 11px; border-radius: 10px; cursor: pointer;
+  display: flex; flex-direction: column; gap: 3px; font-family: var(--f);
+  border: 1px solid var(--stroke); background: rgba(10,20,22,.55); color: var(--ink-2);
+  transition: border-color .16s, background .16s, transform .1s; }
+.mode:active { transform: scale(.97); }
+.mode b { font-size: .62rem; font-weight: 900; letter-spacing: .12em; color: var(--ink-3); }
+.mode span { font-size: .53rem; line-height: 1.35; color: var(--ink-3); }
+.mode i { font-family: var(--m); font-style: normal; font-size: .5rem; color: var(--ink-3); }
+.mode i u { text-decoration: none; color: var(--ink-2); }
+.mode.on { border-color: var(--gold); background: rgba(245,196,69,.11); }
+.mode.on b { color: var(--gold); }
+.mode.on span, .mode.on i u { color: var(--ink); }
+
+/* Rush Hour swaps the condition bar for the speed multiplier: the meter that
+   is off should not sit there greyed out taking up the same room, and the one
+   number that matters in this mode deserves that space. */
+body.rush #condRow { display: none; }
+#rampRow { display: none; align-items: center; gap: 7px; width: 100%; margin-top: 1px; }
+body.rush #rampRow { display: flex; }
+#rampLbl { font-size: .44rem; font-weight: 800; letter-spacing: .17em; color: var(--ink-3); }
+#rampTrack { position: relative; flex: 1; height: 4px; border-radius: 3px;
+  background: rgba(242,246,244,.14); overflow: hidden; }
+#rampBar { position: absolute; inset: 0; border-radius: 3px; background: var(--gold);
+  transform-origin: left center; transform: scaleX(0); }
+#rampVal { font-family: var(--m); font-size: .58rem; color: var(--gold); font-weight: 600;
+  font-variant-numeric: tabular-nums; min-width: 3.1em; text-align: right; }
+
+/* ---- the daily ---- */
+#dailyCard { width: min(340px, 88vw); padding: 11px 14px 12px; border-radius: 11px;
+  display: flex; flex-direction: column; gap: 5px; text-align: left;
+  border: 1px solid rgba(47,211,226,.34); background: rgba(10,20,22,.62);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#dailyCard.done { border-color: var(--stroke); opacity: .72; }
+.drow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.drow b { font-size: .82rem; font-weight: 900; letter-spacing: .14em; color: var(--teal); }
+#dailyState { font-family: var(--m); font-size: .56rem; color: var(--ink-3); }
+#dailyCard.done #dailyState { color: var(--gold); }
+#dailyBlurb { font-size: .62rem; color: var(--ink-2); line-height: 1.4; }
+#dailyMeta { font-family: var(--m); font-size: .54rem; color: var(--ink-3); letter-spacing: .04em; }
+#dailyBtn { margin-top: 4px; align-self: flex-start; }
+
+/* ---- ghost delta ---- */
+#ghostWrap { position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 128px);
+  transform: translateX(-50%); display: none; flex-direction: column; align-items: center;
+  gap: 1px; pointer-events: none; }
+#ghostWrap.show { display: flex; }
+#ghostLbl { font-size: .44rem; font-weight: 800; letter-spacing: .22em; color: var(--ink-3); }
+#ghostDelta { font-family: var(--m); font-size: .95rem; font-weight: 600;
+  font-variant-numeric: tabular-nums; text-shadow: var(--sh); color: var(--teal); }
+#ghostWrap.behind #ghostDelta { color: var(--alarm); }
+/* about to be caught: the only state that gets emphasis, because the gap to
+   the runner BEHIND you is what the evidence says actually moves people */
+#ghostWrap.urgent #ghostDelta { color: var(--amber); }
+#ghostWrap.urgent #ghostLbl { color: var(--amber); }
+
+/* ---- slider ---- */
+.slider { display: flex; flex-direction: column; align-items: center; gap: 5px;
+  width: min(300px, 84vw); }
+.slider .lbl { font-size: .5rem; font-weight: 800; letter-spacing: .18em; color: var(--ink-3); }
+.slider .lbl b { color: var(--teal); font-weight: 800; }
+.slider .sub { font-family: var(--m); font-size: .5rem; color: var(--ink-3); }
+.slider input[type=range] { width: 100%; accent-color: var(--teal); height: 22px; cursor: pointer; }
+
+/* ---- title ---- */
+/* the world is the backdrop, so the scrim is a vertical wash — dark where the
+   type sits, near-clear across the middle where the road runs */
+/* the block sits high so the car is never hidden behind the PLAY button */
+#title { gap: 9px; justify-content: flex-start; padding-top: 5vh;
+  backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  background:
+    radial-gradient(ellipse 130% 70% at 50% 4%, rgba(47,211,226,.16), transparent 60%),
+    linear-gradient(180deg, rgba(6,10,9,.86) 0%, rgba(6,10,9,.52) 34%,
+      rgba(6,10,9,.44) 58%, rgba(6,10,9,.92) 100%); }
+#title #wordmark, #title #tagline, #title #titleStats, #title #titleFoot { text-shadow: var(--sh); }
+#title.show { pointer-events: auto; }
+#wordmark { display: flex; flex-direction: column; align-items: center; line-height: .84; }
+#wordmark .a { font-size: clamp(2.5rem, 13vw, 4.6rem); font-weight: 900; letter-spacing: -.03em; }
+#wordmark .b { font-size: clamp(1.5rem, 7.6vw, 2.7rem); font-weight: 900; letter-spacing: .34em;
+  color: var(--gold); text-shadow: 0 3px 30px rgba(245,196,69,.35); margin-left: .34em; }
+#wordmark .rule { width: min(320px, 78vw); height: 2px; margin: 11px 0 8px;
+  background: linear-gradient(90deg, transparent, var(--teal), transparent); opacity: .7; }
+#tagline { font-size: .58rem; font-weight: 800; letter-spacing: .2em; color: var(--ink-2);
+  max-width: 46ch; line-height: 1.7; }
+#titleStats { font-family: var(--m); font-size: .68rem; color: var(--ink-3); display: flex;
+  gap: 4px 18px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
+#titleStats b { font-family: var(--f); font-weight: 900; color: var(--ink); font-size: .86rem; }
+/* The rating. Deliberately the largest number on the title screen after the
+   wordmark, because it is the one the player is actually ranked on. */
+#ratingCard { display: flex; flex-direction: column; align-items: center; gap: 0;
+  padding: 7px 22px 8px; border-radius: 12px; margin-top: 2px;
+  border: 1px solid rgba(47,211,226,.3); background: rgba(47,211,226,.07); }
+#ratingN { font-size: 1.5rem; font-weight: 900; letter-spacing: -.04em; color: var(--teal);
+  font-variant-numeric: tabular-nums; line-height: 1.05; }
+#ratingLbl { font-family: var(--m); font-size: .52rem; letter-spacing: .14em; color: var(--ink-3); }
+
+/* The unlock card. One at a time, never a stack — a queue of five of these is
+   the feature bloat the staged disclosure exists to avoid. */
+#unlock { position: absolute; left: 50%; bottom: 16%; transform: translate(-50%, 14px);
+  opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s;
+  padding: 12px 20px 13px; max-width: 84vw; text-align: center; border-radius: 14px;
+  border: 1px solid rgba(245,196,69,.42); background: rgba(10,14,12,.92);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+#unlock.show { opacity: 1; transform: translate(-50%, 0); }
+#unlockTitle { font-size: .78rem; font-weight: 900; letter-spacing: .18em; color: var(--gold); }
+#unlockBody { font-size: .62rem; color: var(--ink-2); line-height: 1.35; margin-top: 4px; }
+#playBtn { font-size: 1.05rem; padding: 14px 46px; letter-spacing: .22em; margin-top: 4px;
+  box-shadow: 0 6px 30px rgba(245,196,69,.28); }
+/* this line lands over the bright road on a phone, so it carries its own plate */
+#titleFoot { font-family: var(--m); font-size: .56rem; color: var(--ink-2); line-height: 1.8;
+  margin-top: 4px; padding: 7px 15px; border-radius: 11px;
+  background: rgba(6,10,9,.55); border: 1px solid rgba(242,246,244,.10); }
+#titleFoot b { color: var(--teal); font-weight: 500; }
+
+/* ---- attitude indicator ---- */
+#attitude { position: absolute; left: 50%; top: 26%; transform: translateX(-50%) scale(.9);
+  opacity: 0; transition: opacity .16s, transform .16s; display: flex;
+  flex-direction: column; align-items: center; gap: 5px; }
+#attitude.show { opacity: 1; transform: translateX(-50%) scale(1); }
+.attdial { position: relative; width: 92px; height: 92px; border-radius: 50%;
+  border: 2px solid rgba(242,246,244,.22); background: rgba(10,16,14,.36);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.attline { position: absolute; left: 8px; right: 8px; top: 50%; height: 3px;
+  margin-top: -1.5px; border-radius: 2px; transform-origin: 50% 50%; }
+.attline.ground { background: rgba(242,246,244,.34); }
+.attline.needle { background: var(--teal); box-shadow: 0 0 10px currentColor; }
+#attitude[data-state="good"] .attline.needle { background: #4BE08A; }
+#attitude[data-state="warn"] .attline.needle { background: var(--amber); }
+#attitude[data-state="bad"]  .attline.needle { background: var(--alarm); }
+#attLbl { font-size: .56rem; font-weight: 900; letter-spacing: .2em; text-shadow: var(--sh); }
+#attitude[data-state="good"] #attLbl { color: #4BE08A; }
+#attitude[data-state="warn"] #attLbl { color: var(--amber); }
+#attitude[data-state="bad"]  #attLbl { color: var(--alarm); }
+
+/* ---- lift drone timer ---- */
+#jet { position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 92px);
+  transform: translateX(-50%) translateY(-6px); opacity: 0; transition: opacity .2s, transform .2s;
+  padding: 6px 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#jet.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.jhd { font-size: .5rem; font-weight: 900; letter-spacing: .2em; color: var(--teal); }
+.jtrack { width: 110px; height: 4px; background: rgba(242,246,244,.16); border-radius: 3px; overflow: hidden; }
+#jetBar { width: 100%; height: 100%; background: var(--teal); transform-origin: left center; }
+
+/* ---- boost ---- */
+/* A press-me button, not a readout. The old one was an 84 px pill whose label
+   was a percentage, so a player who had not read a tutorial saw a gauge and
+   never learned it was tappable. Round, thumb-sized, always labelled BOOST,
+   with the charge as a ring so progress reads without a number. */
+#boostWrap { --p: 0; position: absolute; right: 10px;
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 46px);
+  width: 76px; height: 76px; border-radius: 50%; pointer-events: auto; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  background: conic-gradient(var(--gold) calc(var(--p) * 360deg), rgba(242,246,244,.2) 0);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .12s, filter .2s; }
+#boostWrap::before { content: ''; position: absolute; inset: 5px; border-radius: 50%;
+  background: rgba(10,16,14,.78); transition: background .2s; }
+#boostWrap > * { position: relative; }
+#boostWrap.ready { transform: scale(1.08); animation: bpulse 1s ease-in-out infinite; }
+#boostWrap.ready::before { background: var(--gold); }
+#boostWrap.firing::before { background: rgba(245,196,69,.34); }
+#boostWrap:active { transform: scale(.94); }
+@keyframes bpulse { 0%,100%{box-shadow:0 0 0 0 rgba(245,196,69,.55)} 50%{box-shadow:0 0 0 12px rgba(245,196,69,0)} }
+#boostLbl { font-size: .74rem; font-weight: 900; letter-spacing: .1em; color: var(--ink-2); }
+#boostPct { font-size: .56rem; font-weight: 800; letter-spacing: .08em; color: var(--ink-2); opacity: .85; }
+#boostWrap.ready #boostLbl, #boostWrap.ready #boostPct { color: #1a1300; }
+#boostWrap.firing #boostLbl, #boostWrap.firing #boostPct { color: var(--gold); }
+
+@media (max-width: 430px) {
+  /* the missions panel already owns the bottom-left corner on a phone, and the
+     tutorial teaches these same controls — the static hint only collides */
+  #hint { display: none; }
+  #combo { right: 8px; }
+  #missionsWrap { width: 44vw; }
+  #boostWrap { width: 62px; height: 62px; }
+  .attdial { width: 78px; height: 78px; }
+  #scoreWrap { top: calc(max(10px, env(safe-area-inset-top)) + 70px); }
+}
+/* Short landscape viewports (the 420x300 check frame): a 72 px button clipped
+   the end of the tutorial prompt. Smaller (52 px), still over the 48 dp target. */
+@media (max-height: 340px) {
+  #boostWrap { width: 52px; height: 52px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 40px); }
+  #boostLbl { font-size: .62rem; }
+  #boostPct { font-size: .5rem; }
+}
+
+/* Launch splash. The WebView paints its background colour until ~850 KB of
+   script parses and WebGL comes up, which on a mid-range phone is a black
+   screen long enough to read as a crash. This is pure HTML/CSS so it paints
+   first; the game removes it after its first rendered frame. */
+#splash { position: fixed; inset: 0; z-index: 9999; background: #0C1114;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: opacity .35s ease; }
+#splash.gone { opacity: 0; pointer-events: none; }
+#splash b { font: 900 clamp(2.4rem, 12vw, 3.4rem)/.95 var(--f); letter-spacing: -.03em; color: #F2F6F4; }
+#splash i { font: 900 clamp(1.2rem, 6vw, 1.7rem)/1 var(--f); letter-spacing: .5em; margin-right: -.5em;
+  color: var(--gold); font-style: normal; margin-top: 6px; }
+#splash em { display: block; width: 46px; height: 3px; margin-top: 26px; border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--teal), transparent);
+  background-size: 200% 100%; animation: splashRun 1.1s linear infinite; }
+@keyframes splashRun { from { background-position: 200% 0 } to { background-position: -200% 0 } }
+
+/* platform chips (cloud backup state, update available): small, honest, and
+   absent when the phone offers nothing */
+#platformRow { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; min-height: 0; }
+.chip { font: 800 .58rem/1 var(--f); letter-spacing: .14em; padding: 7px 11px; border-radius: 999px;
+  background: rgba(10,16,14,.5); color: var(--ink-2); border: 1px solid var(--stroke); cursor: pointer; }
+.chip[hidden] { display: none; }
+.chip[data-state="synced"] { color: var(--teal); border-color: rgba(47,211,226,.4); cursor: default; }
+.chip[data-state="signedOut"], .chip[data-state="error"], .chip[data-state="needsUpdate"], .chip.warn { color: var(--gold); border-color: rgba(245,196,69,.5); }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .001ms !important; } }
+</style>
+
+<div id="splash"><b>HILL DOWN</b><i>RACING</i><em></em></div>
+<canvas id="gl"></canvas>
+<div id="nogl">Hill Down Racing needs WebGL. Turn on hardware acceleration, or update your browser or Android System WebView.</div>
+
+<div class="hud">
+  <div id="momWrap" class="glass">
+    <div id="momRow"><div id="mom">210</div><span>MOMENTUM</span></div>
+    <div id="barTrack"><div id="barGlow"></div><div id="bar"></div></div>
+    <div id="rampRow">
+      <span id="rampLbl">SPEED</span>
+      <div id="rampTrack"><div id="rampBar"></div></div>
+      <span id="rampVal">×1.0</span>
+    </div>
+    <div id="condRow">
+      <span id="condLbl">CONDITION</span>
+      <div id="condTrack"><div id="condBar"></div></div>
+      <span id="condPct">100%</span>
+    </div>
+  </div>
+
+  <div class="corner glass" id="tl">
+    <b>DEPTH</b><span id="dist">0 m</span><span id="spd">0 km/h</span><span id="ghost">best 0 m</span>
+  </div>
+  <div class="corner glass" id="tr">
+    <b>MODE</b><span id="modeLbl">FLAT</span>
+    <span id="lanes">3 LANE</span>
+    <span id="coinRow"><i></i><span id="coins">0</span></span>
+  </div>
+
+  <div id="scoreWrap" class="glass">
+    <div id="score">0</div>
+    <div id="rate"><b>×1.0</b> <i>RATE</i></div>
+    <div id="faults">CLEAN</div>
+    <div id="lvl">LV 0 ×1.0</div>
+  </div>
+
+  <div id="missionsWrap" class="glass">
+    <div class="hd">MISSIONS</div>
+    <div id="missions"></div>
+  </div>
+
+  <div id="pops"></div>
+  <div id="banner" class="banner"></div>
+  <div id="tut" class="glass"><div id="tutText"></div></div>
+
+  <div id="combo" class="glass">
+    <div id="comboN">3×</div>
+    <div id="comboLbl">CHAIN</div>
+    <div id="comboWorth">+0</div>
+    <div id="comboTrack"><div id="comboBar"></div></div>
+  </div>
+
+  <div id="card" class="card">
+    <div id="cardMLbl">MOMENTUM BANKED</div>
+    <div id="cardM">210</div>
+    <div id="cardName">DESCENT</div>
+    <div id="cardSub">480 m · −6%</div>
+    <div id="cardExtra"></div>
+  </div>
+
+  <!-- attitude indicator: only while airborne on a grade -->
+  <div id="attitude">
+    <div class="attdial">
+      <div id="attGround" class="attline ground"></div>
+      <div id="attNeedle" class="attline needle"></div>
+    </div>
+    <div id="attLbl">LEVEL</div>
+  </div>
+
+  <!-- lift drone timer -->
+  <div id="jet" class="glass">
+    <div class="jhd">LIFT DRONE</div>
+    <div class="jtrack"><div id="jetBar"></div></div>
+  </div>
+
+  <div id="ghostWrap">
+    <div id="ghostLbl">VS BEST</div>
+    <div id="ghostDelta">+0 m</div>
+  </div>
+  <div id="verbStrip"><svg id="verbIcon" viewBox="0 0 24 24" aria-hidden="true"></svg><span id="verbWord"></span></div>
+  <div id="dmgFlash"></div>
+  <div id="speedlines"></div>
+  <div id="chase"></div>
+  <div id="redline"></div>
+
+  <div id="bottom">
+    <div id="pedals">
+      <div class="pedal glass">BRAKE</div>
+      <div class="pedal glass">THROTTLE</div>
+    </div>
+    <div id="hint">SWIPE or ARROWS · lane · jump</div>
+  </div>
+
+  <div id="flyWrap">
+    <div id="flyAlt"><div id="flyAltBar"></div><span id="flyAltLbl">ALT</span></div>
+    <div id="flyTime"><div id="flyTimeBar"></div></div>
+    <div id="flyRings">0 RINGS</div>
+    <div id="flyHint">HOLD the TOP half to CLIMB &middot; BOTTOM to DIVE</div>
+  </div>
+
+  <div id="gearBar"></div>
+
+  <div id="boostWrap">
+    <div id="boostLbl">BOOST</div>
+    <div id="boostPct">0%</div>
+  </div>
+
+  <div id="rightCtl">
+    <button id="pauseBtn" class="btn" type="button">II  PAUSE</button>
+  </div>
+
+  <!-- death -->
+  <div id="dead" class="overlay">
+    <div id="deadReason">HIT A BLOCK</div>
+    <div id="deadScoreLbl">SCORE</div>
+    <div id="deadScore">0</div>
+    <div id="deadBest" class="deadBest">BEST 0</div>
+    <div id="deadStats"></div>
+    <div id="deadNext"></div>
+    <div class="orow">
+      <button id="reviveBtn" class="btn primary big" type="button">CONTINUE</button>
+    </div>
+    <div class="orow">
+      <button id="deadRetry" class="btn big" type="button">RETRY</button>
+      <button id="deadGarage" class="btn big" type="button">GARAGE</button>
+    </div>
+    <!-- Daily runs only: everyone played the same seed today, so a result is
+         a claim other people can measure themselves against. -->
+    <div class="orow"><button id="shareBtn" class="btn" type="button">SHARE RESULT</button></div>
+    <div id="deadGo">TAP ANYWHERE TO RETRY</div>
+    <div id="unlock"><div id="unlockTitle"></div><div id="unlockBody"></div></div>
+  </div>
+
+  <!-- pause -->
+  <div id="pause" class="overlay">
+    <div class="otitle">PAUSED</div>
+    <div id="pauseStats">
+      <span>best <b id="best">0 m</b></span>
+      <span>bank <b id="bank">0</b></span>
+      <span>runs <b id="runs">0</b></span>
+    </div>
+    <div id="skillRow">pace <b id="skill">50% · pace ×1.00</b></div>
+    <div id="tuner">
+      <span class="lbl">GATE LENGTH — the one thing this build exists to settle</span>
+      <div class="row">
+        <button data-gate="0.8" type="button">0.8s</button>
+        <button data-gate="1.2" type="button" class="on">1.2s</button>
+        <button data-gate="1.6" type="button">1.6s</button>
+      </div>
+    </div>
+    <div class="togs">
+      <button class="tog" data-tog="sound" type="button">SOUND</button>
+      <button class="tog" data-tog="music" type="button">MUSIC</button>
+      <button class="tog" data-tog="haptics" type="button">RUMBLE</button>
+    </div>
+    <div class="slider">
+      <span class="lbl">MOTION EFFECTS <b id="motionVal">100%</b></span>
+      <input id="motion" type="range" min="0" max="100" step="10" value="100">
+      <span class="sub">shake · camera kick · speed lines · field of view</span>
+    </div>
+    <div class="orow">
+      <button id="resumeBtn" class="btn primary big" type="button">RESUME</button>
+      <button id="garageBtn" class="btn big" type="button">GARAGE</button>
+      <button id="restart" class="btn big" type="button">RESTART</button>
+      <button id="fxBtn" class="btn" type="button">fx high</button>
+      <button id="quitBtn" class="btn" type="button">MENU</button>
+    </div>
+  </div>
+
+  <!-- recovery: WebGL context lost, or the game loop failed repeatedly.
+       Reloading is the one recovery that always works; the run is checkpointed
+       first, so the player loses nothing but a few seconds. -->
+  <div id="glLost" class="overlay">
+    <div class="otitle">GRAPHICS INTERRUPTED</div>
+    <div id="glLostMsg" style="opacity:.7;margin:6px 0 18px;font-size:.8rem">Your progress is saved.</div>
+    <button id="glLostBtn" class="btn big" type="button">RESUME</button>
+  </div>
+
+  <!-- title -->
+  <div id="title" class="overlay">
+    <div id="wordmark">
+      <span class="a">HILL DOWN</span>
+      <span class="b">RACING</span>
+      <span class="rule"></span>
+    </div>
+    <div id="tagline">MOMENTUM IS THE ONLY FUEL</div>
+    <div id="titleStats">
+      <span>best <b id="tBest">0 m</b></span>
+      <span>score <b id="tScore">0</b></span>
+      <span>banked <b id="tCoins">0</b></span>
+    </div>
+    <!-- The rating is the mean of the last five runs, not the best ever: a
+         max-of-N board over procedural content ranks patience, not skill. -->
+    <div id="ratingCard">
+      <b id="ratingN">0</b>
+      <span id="ratingLbl">RATING · last 5 runs</span>
+    </div>
+    <div id="modePick">
+      <button class="mode" data-rules="survival" type="button">
+        <b>SURVIVAL DRIVE</b>
+        <span>Speed is capped. The car wears out. Look after it or walk home.</span>
+        <i>best <u id="bestSurvival">0 m</u></i>
+      </button>
+      <button class="mode" data-rules="rush" type="button">
+        <b>RUSH HOUR</b>
+        <span>Faster and faster, forever. One touch and it is over.</span>
+        <i>best <u id="bestRush">0 m</u></i>
+      </button>
+    </div>
+    <button id="playBtn" class="btn primary big" type="button">PLAY</button>
+    <!-- platform chips: shown only when the native host offers the service -->
+    <div id="platformRow">
+      <button id="cloudChip" class="chip" type="button" hidden></button>
+      <button id="updateChip" class="chip warn" type="button" hidden></button>
+    </div>
+    <div id="dailyCard">
+      <div class="drow"><b id="dailyName">SHOWROOM</b><span id="dailyState">READY</span></div>
+      <div id="dailyBlurb">Damage counts double.</div>
+      <div id="dailyMeta">GREEN MILE · SCRAPPER</div>
+      <button id="dailyBtn" class="btn" type="button">RUN THE DAILY</button>
+    </div>
+    <div class="orow">
+      <button id="titleGarage" class="btn" type="button">GARAGE</button>
+    </div>
+    <div class="togs">
+      <button class="tog" data-tog="sound" type="button">SOUND</button>
+      <button class="tog" data-tog="music" type="button">MUSIC</button>
+      <button class="tog" data-tog="haptics" type="button">RUMBLE</button>
+    </div>
+    <div id="titleFoot">
+      route <b id="tRoute">GREEN MILE</b><br>
+      <b>← →</b> lane &nbsp;·&nbsp; <b>↑</b> jump &nbsp;·&nbsp; <b>hold</b> throttle on the grades
+    </div>
+  </div>
+
+  <!-- rest stop -->
+  <div id="rest" class="overlay">
+    <div id="shelf"></div>
+    <div id="restTop">
+      <div class="otitle">LAST STOP FOR 40 KM</div>
+      <div id="restCoinRow">◆ <span id="restCoins">0</span> earned this run</div>
+      <div id="restNeglect">The car is in good order.</div>
+    </div>
+    <div id="restSheet">
+      <div id="restNote">Tap what you want off the shelf.</div>
+      <div id="restList"></div>
+      <button id="restGo" class="btn primary big" type="button">BACK ON THE ROAD</button>
+    </div>
+  </div>
+
+  <!-- garage -->
+  <div id="garage" class="overlay">
+    <div class="otitle">GARAGE</div>
+    <div id="garageCoinRow">◆ <span id="garageCoins">0</span> banked</div>
+    <div id="mapList"></div>
+    <div id="shopTabs">
+      <button data-tab="gear" type="button" class="on">GEAR</button>
+      <button data-tab="up" type="button">UPGRADES</button>
+      <button data-tab="veh" type="button">VEHICLES</button>
+      <button data-tab="map" type="button">ROUTES</button>
+    </div>
+    <div id="dealRow"></div>
+    <div id="garageList"></div>
+    <button id="garageClose" class="btn primary big" type="button">CLOSE</button>
+  </div>
+</div>
+
+<script>
+__BUNDLE__
+</script>

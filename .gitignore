@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.map
+.DS_Store
+*.log
+
+# local snapshots and scratch
+backup-*/
+_to_delete/
+*.zip
